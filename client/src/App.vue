@@ -77,7 +77,7 @@ async function onOtpLoginClick() {
     <nav class="navbar navbar-expand-lg bg-body-tertiary">
         <div class="container-fluid">
             <RouterLink class="navbar-brand" to="/tournaments">
-                Киберспортивные турниры Прикол2
+                Киберспортивные турниры Прикол3
             </RouterLink>
 
             <div
