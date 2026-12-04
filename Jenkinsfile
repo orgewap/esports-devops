@@ -119,29 +119,16 @@ pipeline {
 
                 echo 'Запуск backend и frontend'
 
-                powershell '''
-                    $ErrorActionPreference = 'Stop'
-                    $env:JENKINS_NODE_COOKIE = 'dontKillMe'
+                bat '''
+                    set JENKINS_NODE_COOKIE=dontKillMe
 
-                    $dir = $env:DEPLOY_DIR
+                    if not exist "%DEPLOY_DIR%\\logs" mkdir "%DEPLOY_DIR%\\logs"
 
-                    New-Item -ItemType Directory -Force "$dir\\logs" | Out-Null
+                    start "" /B /D "%DEPLOY_DIR%" "%DEPLOY_DIR%\\.venv\\Scripts\\python.exe" -u "%DEPLOY_DIR%\\manage.py" runserver 127.0.0.1:8000 --noreload < NUL > "%DEPLOY_DIR%\\logs\\backend.log" 2>&1
 
-                    Start-Process `
-                        -FilePath "$dir\\.venv\\Scripts\\python.exe" `
-                        -ArgumentList "$dir\\manage.py runserver 127.0.0.1:8000 --noreload" `
-                        -WorkingDirectory $dir `
-                        -WindowStyle Hidden `
-                        -RedirectStandardOutput "$dir\\logs\\backend.log" `
-                        -RedirectStandardError "$dir\\logs\\backend-error.log"
+                    start "" /B /D "%DEPLOY_DIR%\\client" node.exe "%DEPLOY_DIR%\\client\\node_modules\\vite\\bin\\vite.js" --host 127.0.0.1 --port 5173 --strictPort < NUL > "%DEPLOY_DIR%\\logs\\frontend.log" 2>&1
 
-                    Start-Process `
-                        -FilePath 'node.exe' `
-                        -ArgumentList "$dir\\client\\node_modules\\vite\\bin\\vite.js --host 127.0.0.1 --port 5173 --strictPort" `
-                        -WorkingDirectory "$dir\\client" `
-                        -WindowStyle Hidden `
-                        -RedirectStandardOutput "$dir\\logs\\frontend.log" `
-                        -RedirectStandardError "$dir\\logs\\frontend-error.log"
+                    exit /b 0
                 '''
 
                 echo 'Проверка доступности сайта'
