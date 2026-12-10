@@ -86,14 +86,31 @@ pipeline {
             }
 
             steps {
-                echo 'Подготовка проверенных образов'
+                echo 'Загрузка образов из Docker Hub'
 
-                bat 'docker tag esports-backend:ci esports-backend:local'
-                bat 'docker tag esports-frontend:ci esports-frontend:local'
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-hub-verified',
+                    usernameVariable: 'HUB_USER',
+                    passwordVariable: 'HUB_TOKEN'
+                )]) {
+                    bat '''
+                        @echo off
+                        python -c "import os, subprocess; subprocess.run(['docker', 'login', '-u', os.environ['HUB_USER'].strip(), '--password-stdin'], input=os.environ['HUB_TOKEN'].strip().encode('utf-8'), check=True)"
+                    '''
+
+                    script {
+                        try {
+                            bat 'docker compose pull --policy always'
+                        }
+                        finally {
+                            bat 'docker logout'
+                        }
+                    }
+                }
 
                 echo 'Обновление контейнеров'
 
-                bat 'docker compose up -d --no-build --force-recreate'
+                bat 'docker compose up -d --no-build --pull never --force-recreate'
 
                 echo 'Проверка состояния контейнеров'
 
