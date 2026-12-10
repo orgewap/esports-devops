@@ -1,10 +1,6 @@
 pipeline {
     agent any
 
-    environment {
-        DEPLOY_DIR = 'C:\\ProgramData\\Jenkins\\deploy\\esports-devops'
-    }
-
     options {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
@@ -15,6 +11,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 echo 'Получение исходного кода'
+
                 script {
                     def scmVars = checkout scm
                     env.GIT_BRANCH = scmVars.GIT_BRANCH
@@ -23,35 +20,23 @@ pipeline {
             }
         }
 
-        stage('Install Dependencies') {
+        stage('Build') {
             steps {
-                echo 'Установка зависимостей backend'
+                echo 'Сборка образа backend'
 
-                bat 'python -m venv .venv'
-                bat '.venv\\Scripts\\python.exe -m pip install -r requirements.txt'
+                bat 'docker build -t esports-backend:ci .'
 
-                echo 'Установка зависимостей frontend'
+                echo 'Сборка образа frontend'
 
-                dir('client') {
-                    bat 'npm ci'
-                }
+                bat 'docker build -t esports-frontend:ci ./client'
             }
         }
 
         stage('Tests') {
             steps {
-                echo 'Запуск 24 автотестов'
-                bat '.venv\\Scripts\\python.exe manage.py test'
-            }
-        }
+                echo 'Запуск 24 автотестов в контейнере'
 
-        stage('Build') {
-            steps {
-                echo 'Сборка frontend'
-
-                dir('client') {
-                    bat 'npm run build'
-                }
+                bat 'docker run --rm esports-backend:ci python manage.py test'
             }
         }
 
@@ -64,81 +49,27 @@ pipeline {
             }
 
             steps {
-                echo 'Остановка старой версии приложения'
+                echo 'Подготовка проверенных образов'
 
-                powershell '''
-                    $ErrorActionPreference = 'Stop'
+                bat 'docker tag esports-backend:ci esports-backend:local'
+                bat 'docker tag esports-frontend:ci esports-frontend:local'
 
-                    $connections = Get-NetTCPConnection -LocalPort 8000,5173 -State Listen -ErrorAction SilentlyContinue
+                echo 'Обновление контейнеров'
 
-                    $processIds = $connections |
-                        Select-Object -ExpandProperty OwningProcess -Unique
+                bat 'docker compose up -d --no-build --force-recreate'
 
-                    foreach ($processId in $processIds) {
-                        $process = Get-CimInstance Win32_Process -Filter "ProcessId=$processId"
+                echo 'Проверка состояния контейнеров'
 
-                        if ($process.CommandLine -notlike "*$env:DEPLOY_DIR*") {
-                            throw "Port is occupied by another application: PID $processId"
-                        }
-                    }
-
-                    foreach ($processId in $processIds) {
-                        Stop-Process -Id $processId -Force
-                    }
-                '''
-
-                echo 'Обновление рабочей версии приложения'
-
-                bat '''
-                    if not exist "%DEPLOY_DIR%" mkdir "%DEPLOY_DIR%"
-
-                    robocopy "%WORKSPACE%" "%DEPLOY_DIR%" /MIR /R:1 /W:1 ^
-                    /XD .git .venv __pycache__ .pytest_cache media logs ^
-                    /XF db.sqlite3 db.sqlite3-journal db.sqlite3-wal db.sqlite3-shm *.pyc .env .env.*
-
-                    if %ERRORLEVEL% GEQ 8 exit /b 1
-                    exit /b 0
-                '''
-
-                echo 'Установка зависимостей рабочей версии'
-
-                bat '''
-                    cd /d "%DEPLOY_DIR%"
-                    if not exist ".venv\\Scripts\\python.exe" (
-                        python -m venv .venv || exit /b 1
-                    )
-                    .venv\\Scripts\\python.exe -m pip install -r requirements.txt
-                '''
-
-                echo 'Применение миграций базы данных'
-
-                bat '''
-                    cd /d "%DEPLOY_DIR%"
-                    .venv\\Scripts\\python.exe manage.py migrate
-                '''
-
-                echo 'Запуск backend и frontend'
-
-                bat '''
-                    set JENKINS_NODE_COOKIE=dontKillMe
-
-                    if not exist "%DEPLOY_DIR%\\logs" mkdir "%DEPLOY_DIR%\\logs"
-
-                    start "" /B /D "%DEPLOY_DIR%" "%DEPLOY_DIR%\\.venv\\Scripts\\python.exe" -u "%DEPLOY_DIR%\\manage.py" runserver 127.0.0.1:8000 --noreload < NUL > "%DEPLOY_DIR%\\logs\\backend.log" 2>&1
-
-                    start "" /B /D "%DEPLOY_DIR%\\client" node.exe "%DEPLOY_DIR%\\client\\node_modules\\vite\\bin\\vite.js" --host 127.0.0.1 --port 5173 --strictPort < NUL > "%DEPLOY_DIR%\\logs\\frontend.log" 2>&1
-
-                    exit /b 0
-                '''
+                bat 'docker compose ps'
 
                 echo 'Проверка доступности сайта'
 
                 powershell '''
                     for ($i = 0; $i -lt 30; $i++) {
                         try {
-                            $frontend = Invoke-WebRequest -Uri 'http://localhost:5173/' -UseBasicParsing -TimeoutSec 3
+                            $frontend = Invoke-WebRequest -Uri 'http://localhost:8082/' -UseBasicParsing -TimeoutSec 3
 
-                            $backend = Invoke-WebRequest -Uri 'http://localhost:5173/admin/login/' -UseBasicParsing -TimeoutSec 3
+                            $backend = Invoke-WebRequest -Uri 'http://localhost:8082/admin/login/' -UseBasicParsing -TimeoutSec 3
 
                             if ($frontend.StatusCode -eq 200 -and $backend.StatusCode -eq 200) {
                                 Write-Output 'Application is running'
