@@ -56,7 +56,8 @@ pipeline {
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
                     powershell '''
-                        $env:DOCKER_TOKEN | docker login -u $env:DOCKER_USER --password-stdin
+                        $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+                        $env:DOCKER_TOKEN.Trim() | docker login -u $env:DOCKER_USER.Trim() --password-stdin
 
                         if ($LASTEXITCODE -ne 0) {
                             throw 'Docker login failed'
