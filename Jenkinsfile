@@ -39,7 +39,49 @@ pipeline {
                 bat 'docker run --rm esports-backend:ci python manage.py test'
             }
         }
+        stage('Push Images') {
+            when {
+                expression {
+                    env.GIT_BRANCH == 'origin/main' ||
+                    env.GIT_BRANCH == 'main'
+                }
+            }
 
+            steps {
+                echo 'Публикация образов в Docker Hub'
+
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-hub',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_TOKEN'
+                )]) {
+                    powershell '''
+                        $env:DOCKER_TOKEN | docker login -u $env:DOCKER_USER --password-stdin
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw 'Docker login failed'
+                        }
+
+                        try {
+                            docker tag esports-backend:ci orgewap/esports-backend:latest
+                            if ($LASTEXITCODE -ne 0) { throw 'Backend tag failed' }
+
+                            docker tag esports-frontend:ci orgewap/esports-frontend:latest
+                            if ($LASTEXITCODE -ne 0) { throw 'Frontend tag failed' }
+
+                            docker push orgewap/esports-backend:latest
+                            if ($LASTEXITCODE -ne 0) { throw 'Backend push failed' }
+
+                            docker push orgewap/esports-frontend:latest
+                            if ($LASTEXITCODE -ne 0) { throw 'Frontend push failed' }
+                        }
+                        finally {
+                            docker logout
+                        }
+                    '''
+                }
+            }
+        }
         stage('Deploy') {
             when {
                 expression {
