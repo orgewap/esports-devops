@@ -39,7 +39,7 @@ pipeline {
                 bat 'docker run --rm esports-backend:ci python manage.py test'
             }
         }
-        stage('Push Images') {
+            stage('Push Images') {
             when {
                 expression {
                     env.GIT_BRANCH == 'origin/main' ||
@@ -51,35 +51,29 @@ pipeline {
                 echo 'Публикация образов в Docker Hub'
 
                 withCredentials([usernamePassword(
-                    credentialsId: 'docker-hub',
-                    usernameVariable: 'DOCKER_USER',
-                    passwordVariable: 'DOCKER_TOKEN'
+                    credentialsId: 'docker-hub-verified',
+                    usernameVariable: 'HUB_USER',
+                    passwordVariable: 'HUB_TOKEN'
                 )]) {
-                    powershell '''
-                        $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-                        $env:DOCKER_TOKEN.Trim() | docker login -u $env:DOCKER_USER.Trim() --password-stdin
+                    bat '''
+                        @echo off
+                        python -c "import os, subprocess; subprocess.run(['docker', 'login', '-u', os.environ['HUB_USER'].strip(), '--password-stdin'], input=os.environ['HUB_TOKEN'].strip().encode('utf-8'), check=True)"
+                    '''
 
-                        if ($LASTEXITCODE -ne 0) {
-                            throw 'Docker login failed'
-                        }
-
+                    script {
                         try {
-                            docker tag esports-backend:ci orgewap/esports-backend:latest
-                            if ($LASTEXITCODE -ne 0) { throw 'Backend tag failed' }
+                            bat 'docker tag esports-backend:ci orgewap/esports-backend:latest'
 
-                            docker tag esports-frontend:ci orgewap/esports-frontend:latest
-                            if ($LASTEXITCODE -ne 0) { throw 'Frontend tag failed' }
+                            bat 'docker tag esports-frontend:ci orgewap/esports-frontend:latest'
 
-                            docker push orgewap/esports-backend:latest
-                            if ($LASTEXITCODE -ne 0) { throw 'Backend push failed' }
+                            bat 'docker push orgewap/esports-backend:latest'
 
-                            docker push orgewap/esports-frontend:latest
-                            if ($LASTEXITCODE -ne 0) { throw 'Frontend push failed' }
+                            bat 'docker push orgewap/esports-frontend:latest'
                         }
                         finally {
-                            docker logout
+                            bat 'docker logout'
                         }
-                    '''
+                    }
                 }
             }
         }
